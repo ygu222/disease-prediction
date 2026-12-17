@@ -1,0 +1,1919 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AI 기반 가축질병 발생 위험도 예측 및 주간 예찰 리포트</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+  <style>
+    :root {
+      --bg: #f6f8fb;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: rgba(15, 23, 42, 0.07);
+      --text: #0f172a;
+      --text-muted: #64748b;
+      --navy: #0f172a;
+      --navy-mid: #334155;
+      --accent: #3b82f6;
+      --accent-strong: #2563eb;
+      --accent-soft: #eff6ff;
+      --green: #10b981;
+      --green-bg: #ecfdf5;
+      --green-text: #065f46;
+      --amber: #f59e0b;
+      --amber-bg: #fffbeb;
+      --amber-text: #92400e;
+      --red: #ef4444;
+      --red-bg: #fef2f2;
+      --red-text: #991b1b;
+      --radius: 20px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.03), 0 8px 28px rgba(15, 23, 42, 0.04);
+      --shadow-hover: 0 8px 24px rgba(15, 23, 42, 0.08);
+      --shadow-lg: 0 20px 44px -10px rgba(15, 23, 42, 0.16);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Pretendard", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      background: radial-gradient(circle at 12% 0%, #eef4ff 0%, var(--bg) 42%, #f4f7fb 100%);
+      color: var(--text);
+      line-height: 1.55;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      -webkit-font-smoothing: antialiased;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* 1. Frosted Glass Header */
+    .header {
+      background: rgba(255, 255, 255, 0.84);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      color: var(--text);
+      position: sticky;
+      top: 0;
+      z-index: 1000;
+      border-bottom: 1px solid var(--border);
+    }
+    .header-inner {
+      max-width: 1440px;
+      margin: 0 auto;
+      padding: 14px 24px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+    }
+    .brand { display: flex; align-items: center; gap: 12px; }
+    .brand-icon {
+      width: 42px; height: 42px; border-radius: 14px;
+      background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+      border: 1px solid rgba(59, 130, 246, 0.18);
+      display: flex; align-items: center; justify-content: center; flex-shrink: 0;
+    }
+    .brand-icon svg { stroke: var(--accent-strong); }
+    .brand-title {
+      display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+      font-size: 1.06rem; font-weight: 800; letter-spacing: -0.025em; color: var(--navy);
+    }
+    .badge-db {
+      font-size: 0.7rem; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-strong);
+      border: 1px solid rgba(59, 130, 246, 0.16);
+    }
+    .brand-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 2px; }
+
+    .header-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .disease-tabs {
+      display: inline-flex; background: #f1f5f9;
+      padding: 4px; border-radius: 12px; gap: 4px;
+    }
+    .disease-tab {
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 0.8rem; font-weight: 700; padding: 7px 14px; border-radius: 9px;
+      cursor: pointer; transition: all 0.2s ease; white-space: nowrap;
+    }
+    .disease-tab:hover { color: var(--navy); }
+    .disease-tab.active {
+      background: #ffffff; color: var(--accent-strong);
+      box-shadow: 0 2px 8px rgba(15, 23, 42, 0.08);
+    }
+
+    .btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      border: none; border-radius: 11px; padding: 9px 15px; font-size: 0.8rem; font-weight: 700;
+      cursor: pointer; transition: all 0.18s ease; white-space: nowrap;
+    }
+    .btn-light { background: #f1f5f9; color: var(--navy); border: 1px solid transparent; }
+    .btn-light:hover { background: #e2e8f0; }
+    .btn-accent { background: var(--accent-strong); color: #ffffff; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.24); }
+    .btn-accent:hover { background: #1d4ed8; transform: translateY(-1px); }
+    .btn-outline { background: #ffffff; color: var(--navy); border: 1px solid #e2e8f0; }
+    .btn-outline:hover { background: #f8fafc; border-color: #cbd5e1; }
+    .btn-navy { background: var(--accent-strong); color: #ffffff; }
+    .btn-navy:hover { background: #1d4ed8; }
+
+    .container {
+      max-width: 1440px; width: 100%; margin: 0 auto; padding: 24px;
+      flex: 1; display: flex; flex-direction: column; gap: 22px;
+    }
+
+    /* KPI Summary Bar */
+    .kpi-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+    .kpi-card {
+      background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      padding: 20px 22px; box-shadow: var(--shadow);
+      display: flex; align-items: center; justify-content: space-between; gap: 14px;
+      transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .kpi-card:hover { transform: translateY(-2px); box-shadow: var(--shadow-hover); }
+    .kpi-label { font-size: 0.78rem; color: var(--text-muted); font-weight: 600; }
+    .kpi-value { font-size: 1.7rem; font-weight: 800; line-height: 1.15; margin-top: 4px; letter-spacing: -0.02em; }
+    .kpi-unit { font-size: 0.76rem; color: var(--text-muted); font-weight: 600; margin-left: 3px; }
+    .kpi-sub { font-size: 0.73rem; margin-top: 4px; font-weight: 600; }
+    .kpi-icon { width: 48px; height: 48px; border-radius: 15px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+    .c-red { color: var(--red); } .bg-red-soft { background: var(--red-bg); color: var(--red-text); }
+    .c-amber { color: var(--amber); } .bg-amber-soft { background: var(--amber-bg); color: var(--amber-text); }
+    .c-green { color: var(--green); } .bg-green-soft { background: var(--green-bg); color: var(--green-text); }
+    .c-navy { color: var(--accent-strong); } .bg-navy-soft { background: var(--accent-soft); color: var(--accent-strong); }
+
+    /* Shared Card */
+    .card {
+      background: var(--surface); border: 1px solid var(--border);
+      border-radius: var(--radius); box-shadow: var(--shadow); overflow: hidden;
+    }
+    .card-header {
+      padding: 18px 22px; border-bottom: 1px solid var(--border);
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px;
+    }
+    .card-title { font-size: 1rem; font-weight: 800; color: var(--navy); letter-spacing: -0.02em; }
+    .card-desc { font-size: 0.76rem; color: var(--text-muted); margin-top: 3px; }
+
+    /* 2. TOP 10 Grid (5x2) */
+    .top10-body { padding: 18px 22px; }
+    .top10-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; }
+    .top10-card {
+      display: flex; flex-direction: column; justify-content: space-between; gap: 8px;
+      padding: 14px; background: #ffffff; border: 1.5px solid #dbe3ee;
+      border-radius: 15px; font-size: 0.79rem; cursor: pointer; transition: all 0.18s ease;
+      box-shadow: 0 2px 6px rgba(15, 23, 42, 0.03);
+    }
+    .top10-card:hover { background: var(--accent-soft); border-color: #60a5fa; transform: translateY(-2px); box-shadow: 0 6px 14px rgba(59, 130, 246, 0.1); }
+    .top10-card.active {
+      background: #eff6ff; border: 1.5px solid var(--accent-strong);
+      box-shadow: 0 4px 14px rgba(37, 99, 235, 0.16);
+    }
+    .top10-card-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+    .item-title { font-weight: 800; color: var(--navy); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .reason-line { font-size: 0.73rem; color: #475569; font-weight: 500; line-height: 1.4; }
+    .score-chip-row { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 2px; }
+    .score-chip { font-size: 0.68rem; font-weight: 700; padding: 2px 7px; border-radius: 6px; }
+    .score-chip.ai { background: #fee2e2; color: #991b1b; }
+    .score-chip.asf { background: #fef3c7; color: #92400e; }
+    .score-chip.lsd { background: #e0f2fe; color: #075985; }
+    .score-chip.fmd { background: #ede9fe; color: #5b21b6; }
+    .level-pill {
+      display: inline-flex; align-items: center; gap: 4px; font-size: 0.7rem; font-weight: 800;
+      padding: 3px 9px; border-radius: 999px; white-space: nowrap;
+    }
+
+    /* 3. Satellite Map */
+    .map-toolbar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 10px; padding: 11px 22px; background: #fafbfd; border-bottom: 1px solid var(--border);
+    }
+    .breadcrumb { display: flex; align-items: center; gap: 6px; font-size: 0.82rem; font-weight: 700; color: var(--text-muted); }
+    .breadcrumb-btn {
+      border: none; background: transparent; color: var(--accent-strong);
+      font-size: 0.82rem; font-weight: 700; cursor: pointer; padding: 3px 8px; border-radius: 7px;
+    }
+    .breadcrumb-btn:hover { background: var(--accent-soft); }
+    .breadcrumb-current { color: var(--navy); }
+    .legend { display: flex; align-items: center; gap: 14px; font-size: 0.75rem; font-weight: 600; color: var(--text-muted); }
+    .legend-item { display: inline-flex; align-items: center; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+    .info-tag {
+      font-size: 0.72rem; font-weight: 700; padding: 5px 11px; border-radius: 999px;
+      background: #f1f5f9; color: var(--navy);
+    }
+    .toggle-label {
+      display: inline-flex; align-items: center; gap: 6px; font-size: 0.75rem; font-weight: 600;
+      color: var(--navy); background: #f8fafc; border: 1px solid #e2e8f0;
+      padding: 6px 12px; border-radius: 999px; cursor: pointer;
+    }
+    .toggle-label input { accent-color: var(--red); cursor: pointer; }
+
+    .map-stage { position: relative; height: 560px; min-height: 540px; width: 100%; background: #0f172a; }
+    #leaflet-map { width: 100%; height: 100%; z-index: 1; font-family: inherit; }
+    .leaflet-popup-content-wrapper { border-radius: 16px; box-shadow: var(--shadow-lg); padding: 4px; }
+    .leaflet-popup-content { margin: 10px 12px; font-family: inherit; }
+
+    /* Outbreak Pulsing Pin */
+    .outbreak-pin-wrap { position: relative; width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; }
+    .outbreak-pulse {
+      position: absolute; inset: 0; border-radius: 50%;
+      background: rgba(239, 68, 68, 0.55); animation: pulseRing 1.6s ease-out infinite;
+    }
+    .outbreak-core {
+      position: relative; z-index: 2; min-width: 20px; height: 20px; padding: 0 4px;
+      border-radius: 999px; background: var(--red); border: 2px solid #ffffff; color: #ffffff;
+      font-size: 10px; font-weight: 800; display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 2px 8px rgba(185, 28, 28, 0.65);
+    }
+    @keyframes pulseRing {
+      0% { transform: scale(0.7); opacity: 1; }
+      100% { transform: scale(2.35); opacity: 0; }
+    }
+
+    /* Map Badges */
+    .prov-marker-badge {
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      background: rgba(255, 255, 255, 0.94); backdrop-filter: blur(8px);
+      border: 2px solid var(--navy); border-radius: 12px;
+      padding: 5px 10px; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.28);
+      white-space: nowrap; cursor: pointer; transition: transform 0.16s ease;
+    }
+    .prov-marker-badge:hover { transform: scale(1.06); }
+    .prov-badge-name { font-size: 11px; font-weight: 800; color: var(--navy); line-height: 1.25; }
+    .prov-badge-multi {
+      font-size: 9.5px; font-weight: 700; color: #334155;
+      background: #f1f5f9; border-radius: 6px;
+      padding: 1px 6px; margin-top: 2px; letter-spacing: -0.02em;
+    }
+    .city-marker-dot {
+      display: flex; align-items: center; justify-content: center; border-radius: 999px;
+      border: 2.5px solid #ffffff; color: #ffffff; font-size: 10.5px; font-weight: 800;
+      box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38); cursor: pointer; transition: transform 0.15s ease;
+    }
+    .city-marker-dot.selected { border: 3.5px solid var(--navy); transform: scale(1.2); }
+    .city-marker-label {
+      position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px;
+      background: rgba(255, 255, 255, 0.95); border: 1px solid rgba(15, 23, 42, 0.14);
+      color: var(--navy); font-size: 10px; font-weight: 800; padding: 2px 7px; border-radius: 7px;
+      white-space: nowrap; pointer-events: none; box-shadow: 0 3px 8px rgba(0, 0, 0, 0.18);
+      text-align: center; line-height: 1.25;
+    }
+    .city-multi-mini { display: block; font-size: 8.5px; font-weight: 600; color: #475569; }
+
+    /* 4. Real-Time Scenario Simulator & 3-Month Forecast */
+    .horizon-tabs { display: inline-flex; background: #f1f5f9; padding: 4px; border-radius: 10px; gap: 4px; flex-wrap: wrap; }
+    .horizon-btn {
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 0.74rem; font-weight: 700; padding: 5px 11px; border-radius: 7px; cursor: pointer;
+    }
+    .horizon-btn.active { background: #ffffff; color: var(--accent-strong); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+    .forecast-3m-grid {
+      display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px;
+      padding: 14px 22px; background: #ffffff; border-bottom: 1px solid var(--border);
+    }
+    .f3m-card {
+      padding: 12px 14px; border-radius: 14px; background: #f8fafc; border: 1.5px solid #e2e8f0;
+      cursor: pointer; transition: all 0.16s ease;
+    }
+    .f3m-card:hover { border-color: #93c5fd; background: #eff6ff; }
+    .f3m-card.active { border-color: var(--accent-strong); background: #eff6ff; box-shadow: 0 3px 10px rgba(37, 99, 235, 0.12); }
+    .f3m-top { display: flex; justify-content: space-between; align-items: center; font-size: 0.78rem; font-weight: 800; color: var(--navy); margin-bottom: 6px; }
+    .f3m-meta { font-size: 0.73rem; color: var(--text-muted); line-height: 1.45; }
+    .sim-badge {
+      font-size: 0.72rem; font-weight: 700; padding: 3px 10px; border-radius: 999px;
+      background: var(--accent-soft); color: var(--accent-strong);
+    }
+    .sim-grid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 18px; padding: 20px 22px; background: #fafbfd; }
+    .sim-item label {
+      display: flex; justify-content: space-between; align-items: center;
+      font-size: 0.77rem; font-weight: 700; color: var(--navy); margin-bottom: 10px;
+    }
+    .sim-val { font-size: 0.74rem; font-weight: 700; color: var(--accent-strong); background: var(--accent-soft); padding: 2px 9px; border-radius: 999px; }
+    input[type="range"] { -webkit-appearance: none; appearance: none; width: 100%; height: 6px; border-radius: 999px; background: #e2e8f0; outline: none; }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none; appearance: none; width: 18px; height: 18px; border-radius: 50%;
+      background: var(--accent-strong); border: 2.5px solid #ffffff; box-shadow: 0 2px 8px rgba(37, 99, 235, 0.35); cursor: pointer;
+    }
+    .sim-scale { display: flex; justify-content: space-between; font-size: 0.68rem; color: var(--text-muted); margin-top: 5px; }
+
+    /* 5. MAFRA Outbreak Integration Bar */
+    .outbreak-bar {
+      display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+      gap: 12px; padding: 14px 20px; background: #fff5f5;
+      border: 1px solid rgba(239, 68, 68, 0.16); border-radius: var(--radius);
+      font-size: 0.79rem; color: #7f1d1d; box-shadow: var(--shadow);
+    }
+    .outbreak-bar-left, .outbreak-bar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .outbreak-pill {
+      display: inline-flex; align-items: center; gap: 5px; padding: 4px 11px;
+      border-radius: 999px; background: var(--red); color: #ffffff; font-size: 0.73rem; font-weight: 700;
+    }
+
+    /* 6. Table */
+    .table-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .search-input {
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 12px;
+      font-size: 0.79rem; color: var(--text); outline: none; min-width: 200px; background: #f8fafc;
+    }
+    .search-input:focus { border-color: var(--accent); background: #ffffff; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12); }
+    .sort-select {
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 7px 10px;
+      font-size: 0.77rem; font-weight: 700; color: var(--navy); background: #ffffff; cursor: pointer;
+    }
+    .filter-group { display: inline-flex; background: #f1f5f9; padding: 4px; border-radius: 10px; gap: 4px; }
+    .filter-btn {
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 0.75rem; font-weight: 700; padding: 5px 12px; border-radius: 7px; cursor: pointer;
+    }
+    .filter-btn.active { background: #ffffff; color: var(--navy); box-shadow: 0 1px 4px rgba(15, 23, 42, 0.08); }
+    .table-wrap { overflow-x: auto; max-height: 460px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.82rem; }
+    th {
+      position: sticky; top: 0; background: #fafbfd; color: var(--text-muted);
+      font-size: 0.73rem; font-weight: 700; text-align: left; padding: 12px 16px;
+      border-bottom: 1px solid var(--border); white-space: nowrap; z-index: 2;
+    }
+    td { padding: 12px 16px; border-bottom: 1px solid var(--border); vertical-align: middle; }
+    tbody tr { cursor: pointer; transition: background 0.14s ease; }
+    tbody tr:hover { background: #f8fbff; }
+    tbody tr.active-row { background: #eff6ff; }
+
+    /* Modals */
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.38); backdrop-filter: blur(6px);
+      display: none; align-items: center; justify-content: center; padding: 16px; z-index: 2000;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal-box {
+      background: #ffffff; border-radius: 22px; max-width: 720px; width: 100%; max-height: 86vh;
+      display: flex; flex-direction: column; overflow: hidden; box-shadow: var(--shadow-lg);
+      border: 1px solid var(--border);
+    }
+    .modal-header {
+      background: #ffffff; color: var(--navy); padding: 18px 22px;
+      border-bottom: 1px solid var(--border);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    .modal-header p { color: var(--text-muted) !important; }
+    .modal-body { padding: 20px 22px; background: #fafbfd; overflow-y: auto; flex: 1; }
+    .report-pre {
+      background: #ffffff; border: 1px solid var(--border); border-radius: 14px; padding: 18px;
+      font-family: inherit; font-size: 0.82rem; line-height: 1.7; white-space: pre-wrap; color: var(--text);
+    }
+    .modal-footer { padding: 14px 22px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; background: #ffffff; }
+
+    .form-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; }
+    .form-field { display: flex; flex-direction: column; gap: 6px; }
+    .form-field label { font-size: 0.77rem; font-weight: 700; color: var(--navy); }
+    .form-field input, .form-field select {
+      border: 1px solid #e2e8f0; border-radius: 10px; padding: 9px 11px;
+      font-size: 0.82rem; color: var(--text); outline: none; background: #ffffff;
+    }
+    .form-field input:focus, .form-field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.12); }
+
+    .footer { max-width: 1440px; width: 100%; margin: 0 auto; padding: 18px 24px 28px; text-align: center; font-size: 0.75rem; color: var(--text-muted); }
+
+    @media (max-width: 1180px) {
+      .top10-grid { grid-template-columns: repeat(2, 1fr); }
+      .sim-grid { grid-template-columns: repeat(2, 1fr); }
+    }
+      @media (max-width: 720px) {
+      .top10-grid, .sim-grid, .form-grid, .forecast-3m-grid { grid-template-columns: 1fr; }
+      .kpi-grid { grid-template-columns: repeat(2, 1fr); }
+      .container { padding: 14px; gap: 16px; }
+      .map-stage { height: 420px; min-height: 400px; }
+    }
+  </style>
+</head>
+<body>
+  <!-- 1. Header & Top Bar -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#2563eb" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+            <path d="m9 12 2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">
+            AI 기반 가축질병 발생 위험도 예측 및 주간 예찰 리포트
+            <span class="badge-db" id="db-count-badge">위성 지도 · 9개 도</span>
+          </div>
+          <div class="brand-sub">가축위생방역지원본부 · Esri 위성 지도 &amp; 농림축산식품부 발생현황(Haversine) 전파 예측</div>
+        </div>
+      </div>
+
+      <div class="header-controls">
+        <div class="disease-tabs" role="tablist" aria-label="질병 선택">
+          <button type="button" class="disease-tab active" data-disease="HPAI">고병원성 AI</button>
+          <button type="button" class="disease-tab" data-disease="ASF">아프리카돼지열병</button>
+          <button type="button" class="disease-tab" data-disease="LSD">럼피스킨</button>
+          <button type="button" class="disease-tab" data-disease="FMD">구제역</button>
+        </div>
+        <button type="button" class="btn btn-light" id="btn-csv">CSV 다운로드</button>
+        <button type="button" class="btn btn-accent" id="btn-report">주간 리포트 미리보기</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- KPI Summary Bar -->
+    <section class="kpi-grid" aria-label="위험도 요약 KPI">
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">선택 질병 · 분석 범위</div>
+          <div class="kpi-value c-navy" id="kpi-disease-name" style="font-size:1.28rem;">고병원성 AI</div>
+          <div class="kpi-sub c-navy" id="kpi-scope-count">전국 62개 시·군 분석 중</div>
+        </div>
+        <div class="kpi-icon bg-navy-soft">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 3v18h18"/><path d="M7 16v-4M12 16V8M17 16v-6"/></svg>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">경계 (70점+)</div>
+          <div><span class="kpi-value c-red" id="kpi-high">0</span><span class="kpi-unit" id="kpi-unit-high">개 지역</span></div>
+          <div class="kpi-sub c-red">즉시 집중 예찰 권역</div>
+        </div>
+        <div class="kpi-icon bg-red-soft">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">주의 / 관심</div>
+          <div style="display:flex;align-items:baseline;gap:8px;">
+            <span class="kpi-value c-amber" id="kpi-medium" style="font-size:1.45rem;">0</span><span class="kpi-unit" style="margin-left:0;">주의</span>
+            <span class="kpi-value c-green" id="kpi-low" style="font-size:1.45rem;">0</span><span class="kpi-unit" style="margin-left:0;">관심</span>
+          </div>
+          <div class="kpi-sub" style="color:var(--text-muted);" id="kpi-avg-text">평균 위험도 0점</div>
+        </div>
+        <div class="kpi-icon bg-amber-soft">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+        </div>
+      </div>
+
+      <div class="kpi-card">
+        <div>
+          <div class="kpi-label">최근 발생 건수</div>
+          <div><span class="kpi-value c-red" id="kpi-outbreaks">0</span><span class="kpi-unit">건</span></div>
+          <div class="kpi-sub c-red" id="kpi-outbreak-cities">0개 시·군 발생 반영</div>
+        </div>
+        <div class="kpi-icon bg-red-soft">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg>
+        </div>
+      </div>
+    </section>
+
+    <!-- 2. TOP 10 Card (directly ABOVE the map) -->
+    <section class="card" aria-label="향후 예상 질병 발생 지역 TOP 10">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" id="top10-title">향후 예상 질병 발생 지역 TOP 10</h2>
+          <p class="card-desc" id="top10-desc">현재 선택 질병 기준 상위 10개 시·군 및 예측 사유 — 카드를 클릭하면 아래 위성 지도가 즉시 이동(flyTo)합니다.</p>
+        </div>
+        <div class="horizon-tabs" role="group" aria-label="TOP 10 예측 시점">
+          <button type="button" class="horizon-btn active" data-horizon="avg90">3개월 전체</button>
+          <button type="button" class="horizon-btn" data-horizon="m1">1개월 후</button>
+          <button type="button" class="horizon-btn" data-horizon="m2">2개월 후</button>
+          <button type="button" class="horizon-btn" data-horizon="m3">3개월 후</button>
+        </div>
+      </div>
+      <div class="top10-body">
+        <div class="top10-grid" id="top10-grid"></div>
+      </div>
+    </section>
+
+    <!-- 3. Full-width Esri WorldImagery Satellite Map -->
+    <section class="card" aria-label="대한민국 위성 지도">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" id="map-card-title">1단계: 대한민국 위성 지도 (질병별 위험도 오버레이)</h2>
+          <p class="card-desc" id="map-card-desc">도 반경 색상과 뱃지는 현재 선택된 질병의 위험도 점수를 기준으로 표시됩니다.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <label class="toggle-label" title="위성 지도 위 붉은색 펄스 발생 핀 표시 여부">
+            <input type="checkbox" id="toggle-outbreak-layer" checked />
+            발생현황 펄스 핀 ON/OFF
+          </label>
+          <span class="info-tag">Esri WorldImagery 위성 지도</span>
+          <button type="button" class="btn btn-navy" id="btn-back-national" style="display:none;padding:6px 12px;font-size:0.76rem;">← 전국 지도로 돌아가기</button>
+        </div>
+      </div>
+
+      <div class="map-toolbar">
+        <nav class="breadcrumb" id="breadcrumb" aria-label="지도 경로">
+          <span class="breadcrumb-current">전국</span>
+        </nav>
+        <div class="legend">
+          <span class="legend-item"><span class="dot" style="background:var(--red);"></span>경계(70+)</span>
+          <span class="legend-item"><span class="dot" style="background:var(--amber);"></span>주의(45~69)</span>
+          <span class="legend-item"><span class="dot" style="background:var(--green);"></span>관심(~44)</span>
+        </div>
+      </div>
+
+      <div class="map-stage">
+        <div id="leaflet-map"></div>
+      </div>
+    </section>
+
+    <!-- 4. 3-Month Weather Forecast & Real-Time Scenario Simulator (directly BELOW the map) -->
+    <section class="card" aria-label="3개월 향후 기상 기반 예측 시뮬레이터">
+      <div class="card-header">
+        <div>
+          <div style="display:flex;align-items:center;flex-wrap:wrap;gap:8px;">
+            <h2 class="card-title">향후 3개월 기상 예측 기반 위험도 시뮬레이터</h2>
+            <span class="sim-badge" id="sim-region-badge">연동 지역: 전국 평균 (3개월 예보 로딩 중...)</span>
+          </div>
+          <p class="card-desc" id="sim-forecast-desc">현재일로부터 향후 3개월(90일) Open-Meteo 계절 기상 예보를 불러와 질병 위험도를 자동 예측합니다.</p>
+        </div>
+        <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div class="horizon-tabs" role="group" aria-label="예측 시점 선택">
+            <button type="button" class="horizon-btn active" data-horizon="avg90">3개월 전체</button>
+            <button type="button" class="horizon-btn" data-horizon="m1">1개월 후</button>
+            <button type="button" class="horizon-btn" data-horizon="m2">2개월 후</button>
+            <button type="button" class="horizon-btn" data-horizon="m3">3개월 후</button>
+          </div>
+          <button type="button" class="btn btn-outline" id="btn-reset-sim" style="padding:6px 12px;font-size:0.75rem;">예보값 복원</button>
+        </div>
+      </div>
+      <div id="forecast-3m-grid" class="forecast-3m-grid"></div>
+      <div class="sim-grid">
+        <div class="sim-item">
+          <label for="sim-temp">예측 평균 기온 <span class="sim-val" id="val-temp">-2°C</span></label>
+          <input type="range" id="sim-temp" min="-15" max="30" step="1" value="-2" />
+          <div class="sim-scale"><span>-15°C</span><span>0°C</span><span>+30°C</span></div>
+        </div>
+        <div class="sim-item">
+          <label for="sim-humidity">예측 상대 습도 <span class="sim-val" id="val-humidity">65%</span></label>
+          <input type="range" id="sim-humidity" min="20" max="95" step="1" value="65" />
+          <div class="sim-scale"><span>20%</span><span>55%</span><span>95%</span></div>
+        </div>
+        <div class="sim-item">
+          <label for="sim-bird">철새 개체수 지수 <span class="sim-val" id="val-bird">75</span></label>
+          <input type="range" id="sim-bird" min="0" max="100" step="5" value="75" />
+          <div class="sim-scale"><span>0</span><span>50</span><span>100</span></div>
+        </div>
+        <div class="sim-item">
+          <label for="sim-wind">북서풍 강도 <span class="sim-val" id="val-wind">60</span></label>
+          <input type="range" id="sim-wind" min="0" max="100" step="5" value="60" />
+          <div class="sim-scale"><span>0</span><span>50</span><span>100</span></div>
+        </div>
+        <div class="sim-item">
+          <label for="sim-history">과거 발생 인접 가중치 <span class="sim-val" id="val-history">70</span></label>
+          <input type="range" id="sim-history" min="0" max="100" step="5" value="70" />
+          <div class="sim-scale"><span>0</span><span>50</span><span>100</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 5. MAFRA Outbreak Data Integration Bar -->
+    <section class="outbreak-bar" aria-label="농림축산식품부 발생현황 데이터 연동">
+      <div class="outbreak-bar-left">
+        <span class="outbreak-pill" id="outbreak-summary-pill">발생현황 0건</span>
+        <span><strong>농림축산식품부 발생현황 연동</strong> · 브라우저 CORS 보안 정책상 직접 크롤링이 차단되어 CSV/JSON 업로드 및 수동 등록을 지원합니다.</span>
+      </div>
+      <div class="outbreak-bar-actions">
+        <input type="file" id="outbreak-file-input" accept=".csv,.json" style="display:none;" />
+        <button type="button" class="btn btn-outline" id="btn-upload-outbreak" style="padding:6px 11px;font-size:0.74rem;">CSV/JSON 업로드</button>
+        <button type="button" class="btn btn-navy" id="btn-open-outbreak-modal" style="padding:6px 11px;font-size:0.74rem;">+ 발생 건수 등록/업데이트</button>
+      </div>
+    </section>
+
+    <!-- 6. Searchable & Sortable Priority Table -->
+    <section class="card" aria-label="시·군 우선 예찰 순위표">
+      <div class="card-header">
+        <div>
+          <h2 class="card-title" id="table-title">전국 시·군 우선 예찰 순위표</h2>
+          <p class="card-desc">행을 클릭하면 위성 지도에서 해당 시·군 위치로 즉시 이동하며 팝업이 열립니다.</p>
+        </div>
+        <div class="table-controls">
+          <input type="text" id="search-input" class="search-input" placeholder="시·군명, 철새도래지, 축종 검색" />
+          <select id="sort-select" class="sort-select" aria-label="정렬 기준">
+            <option value="score_desc">위험도 높은순</option>
+            <option value="score_asc">위험도 낮은순</option>
+            <option value="dist_asc">최단 발생 거리순</option>
+            <option value="name_asc">이름순</option>
+          </select>
+          <div class="filter-group" role="group" aria-label="위험도 필터">
+            <button type="button" class="filter-btn active" data-filter="ALL">전체</button>
+            <button type="button" class="filter-btn" data-filter="HIGH">경계</button>
+            <button type="button" class="filter-btn" data-filter="MEDIUM">주의</button>
+            <button type="button" class="filter-btn" data-filter="LOW">관심</button>
+          </div>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th style="width:52px;text-align:center;">순위</th>
+              <th>시도</th>
+              <th>시·군</th>
+              <th style="width:74px;text-align:center;">등급</th>
+              <th style="width:78px;text-align:right;">위험도 점수</th>
+              <th style="width:112px;text-align:right;">최단 발생 거리(km)</th>
+              <th>주요 위험 요인</th>
+              <th>권장 방역 조치</th>
+            </tr>
+          </thead>
+          <tbody id="table-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    지도: Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics (Leaflet.js 1.9.4) · 데이터: 전국 9개 도 62개 시·군 위·경도 기반 방역 시뮬레이션 DB
+  </footer>
+
+  <!-- Weekly Report Modal -->
+  <div id="report-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="report-modal-title">
+    <div class="modal-box">
+      <div class="modal-header">
+        <div>
+          <h3 id="report-modal-title" style="font-size:0.95rem;font-weight:800;">주간 예찰 브리핑 리포트 미리보기</h3>
+          <p style="font-size:0.72rem;color:#cbd5e1;margin-top:2px;">현재 선택된 범위 및 시뮬레이터 조건 기준 자동 생성</p>
+        </div>
+        <button type="button" id="btn-close-report" class="btn btn-light" style="padding:5px 10px;">닫기</button>
+      </div>
+      <div class="modal-body">
+        <pre id="report-text" class="report-pre"></pre>
+      </div>
+      <div class="modal-footer">
+        <span id="copy-status" style="font-size:0.78rem;font-weight:700;color:var(--green);opacity:0;transition:opacity 0.2s;">클립보드에 복사되었습니다.</span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="btn-copy-report" class="btn btn-navy">리포트 복사</button>
+          <button type="button" id="btn-close-report-2" class="btn btn-outline">닫기</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Outbreak Registration Modal -->
+  <div id="outbreak-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="outbreak-modal-title">
+    <div class="modal-box" style="max-width:560px;">
+      <div class="modal-header">
+        <div>
+          <h3 id="outbreak-modal-title" style="font-size:0.95rem;font-weight:800;">농림축산식품부 발생 건수 등록 / 업데이트</h3>
+          <p style="font-size:0.72rem;color:#cbd5e1;margin-top:2px;">등록 즉시 위성 지도 펄스 핀 및 Haversine 전파 거리가 재계산됩니다.</p>
+        </div>
+        <button type="button" id="btn-close-outbreak" class="btn btn-light" style="padding:5px 10px;">닫기</button>
+      </div>
+      <div class="modal-body">
+        <div class="form-grid">
+          <div class="form-field">
+            <label for="ob-disease">대상 질병</label>
+            <select id="ob-disease">
+              <option value="HPAI">고병원성 AI (HPAI)</option>
+              <option value="ASF">아프리카돼지열병 (ASF)</option>
+              <option value="LSD">럼피스킨 (LSD)</option>
+              <option value="FMD">구제역 (FMD)</option>
+            </select>
+          </div>
+          <div class="form-field">
+            <label for="ob-city-preset">빠른 시·군 선택 (좌표 자동 입력)</label>
+            <select id="ob-city-preset"></select>
+          </div>
+          <div class="form-field">
+            <label for="ob-province">시도</label>
+            <input type="text" id="ob-province" placeholder="예: 충남" value="충남" />
+          </div>
+          <div class="form-field">
+            <label for="ob-city">시·군</label>
+            <input type="text" id="ob-city" placeholder="예: 홍성" value="홍성" />
+          </div>
+          <div class="form-field">
+            <label for="ob-lat">위도 (lat)</label>
+            <input type="number" id="ob-lat" step="0.0001" value="36.6012" />
+          </div>
+          <div class="form-field">
+            <label for="ob-lng">경도 (lng)</label>
+            <input type="number" id="ob-lng" step="0.0001" value="126.6608" />
+          </div>
+          <div class="form-field">
+            <label for="ob-count">누적 발생 건수 (0 입력 시 삭제)</label>
+            <input type="number" id="ob-count" min="0" value="1" />
+          </div>
+          <div class="form-field">
+            <label for="ob-date">최근 발생일</label>
+            <input type="date" id="ob-date" value="2026-12-17" />
+          </div>
+          <div class="form-field" style="grid-column:span 2;">
+            <label for="ob-type">발생 유형 / 축종 메모</label>
+            <input type="text" id="ob-type" placeholder="예: 산란계 농가(H5N1)" value="산란계 농가(H5N1)" />
+          </div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <span id="ob-status" style="font-size:0.78rem;font-weight:700;color:var(--green);"></span>
+        <div style="display:flex;gap:8px;">
+          <button type="button" id="btn-save-outbreak" class="btn btn-navy">저장 및 재계산</button>
+          <button type="button" id="btn-close-outbreak-2" class="btn btn-outline">취소</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <script>
+    document.addEventListener('DOMContentLoaded', () => {
+      // 1. 질병별 설정
+      const DISEASE_CONFIG = {
+        HPAI: { name: '고병원성 AI', short: 'HPAI', target: '가금 농가(닭·오리)', optTemp: -2, optHumidity: 60, birdFactor: 1.0, weights: { history: 0.30, weather: 0.25, bird: 0.25, density: 0.20 } },
+        ASF:  { name: '아프리카돼지열병', short: 'ASF', target: '양돈 농가 및 야생멧돼지', optTemp: 4, optHumidity: 65, birdFactor: 0.15, weights: { history: 0.45, weather: 0.15, bird: 0.05, density: 0.35 } },
+        LSD:  { name: '럼피스킨', short: 'LSD', target: '한우·젖소 사육 농가', optTemp: 22, optHumidity: 70, birdFactor: 0.20, weights: { history: 0.35, weather: 0.30, bird: 0.05, density: 0.30 } },
+        FMD:  { name: '구제역', short: 'FMD', target: '우제류 농가(한우·젖소·돼지)', optTemp: 5, optHumidity: 65, birdFactor: 0.10, weights: { history: 0.35, weather: 0.25, bird: 0.05, density: 0.35 } }
+      };
+
+      // 2. 전국 9개 도 및 62개 주요 시·군 실제 위·경도 좌표 DB
+      // [시군명, 위도, 경도, 대표 철새도래지/수계, 주요 축종, baseRisk, birdFactor, densityFactor, asfBase]
+      const PROVINCE_DB = [
+        {
+          id: 'GG', name: '경기도', short: '경기', lat: 37.45, lng: 127.18, zoom: 9,
+          citiesRaw: [
+            ['안성', 37.0079, 127.2797, '안성천·청미천', '한우·산란계·양돈', 82, 80, 90, 62],
+            ['포천', 37.8949, 127.2003, '한탄강·영평천', '산란계·양돈', 76, 66, 82, 92],
+            ['화성', 37.1995, 126.8315, '화성호·시화호', '젖소·가금', 74, 88, 76, 48],
+            ['평택', 36.9921, 127.1129, '진위천·평택호', '산란계·젖소', 75, 84, 78, 52],
+            ['이천', 37.2723, 127.4348, '복하천·청미천', '육계·양돈', 72, 70, 84, 58],
+            ['연천', 38.0965, 127.0748, '임진강·한탄강', '양돈·한우', 70, 58, 60, 96],
+            ['파주', 37.7599, 126.7797, '임진강·공릉천', '양돈·한우', 68, 72, 62, 88],
+            ['여주', 37.2983, 127.6373, '남한강 수계', '양돈·가금', 64, 65, 72, 55],
+            ['용인', 37.2411, 127.1776, '경안천·청미천', '한우·가금', 60, 62, 74, 50],
+            ['강화', 37.7465, 126.4880, '강화갯벌·한강하구', '한우·양돈', 66, 84, 64, 82]
+          ]
+        },
+        {
+          id: 'GW', name: '강원도', short: '강원', lat: 37.75, lng: 128.15, zoom: 8,
+          citiesRaw: [
+            ['철원', 38.1468, 127.3133, '철원평야·한탄강', '산란계·양돈', 78, 92, 65, 95],
+            ['화천', 38.1061, 127.7082, '파로호·북한강', '한우·양돈', 64, 52, 50, 90],
+            ['원주', 37.3422, 127.9202, '섬강·원주천', '육계·한우', 58, 58, 68, 64],
+            ['춘천', 37.8813, 127.7298, '소양강·의암호', '양돈·한우', 54, 60, 58, 76],
+            ['강릉', 37.7519, 128.8761, '경포호·남대천', '한우·육계', 48, 68, 54, 60]
+          ]
+        },
+        {
+          id: 'CB', name: '충청북도', short: '충북', lat: 36.75, lng: 127.75, zoom: 9,
+          citiesRaw: [
+            ['음성', 36.9403, 127.6905, '미호강·청미천', '육용오리·산란계', 86, 84, 92, 54],
+            ['진천', 36.8554, 127.4355, '미호강·백곡천', '육용오리·양돈', 80, 78, 86, 52],
+            ['청주', 36.6424, 127.4890, '미호강·무심천', '산란계·한우', 74, 76, 78, 48],
+            ['충주', 36.9910, 127.9259, '남한강·탄금호', '산란계·한우', 64, 70, 68, 62],
+            ['제천', 37.1326, 128.1910, '장평천·남한강', '한우·양돈', 56, 54, 62, 70],
+            ['괴산', 36.8153, 127.7866, '달천 수계', '양돈·한우', 58, 54, 66, 60]
+          ]
+        },
+        {
+          id: 'CN', name: '충청남도', short: '충남', lat: 36.55, lng: 126.82, zoom: 9,
+          citiesRaw: [
+            ['서산', 36.7845, 126.4503, '천수만·간월호', '한우·산란계', 85, 95, 76, 44],
+            ['천안', 36.8151, 127.1139, '곡교천·병천천', '산란계·양돈', 80, 76, 86, 46],
+            ['홍성', 36.6012, 126.6608, '삽교천·천수만', '한우·양돈·가금', 82, 82, 94, 48],
+            ['아산', 36.7898, 127.0018, '삽교호·곡교천', '산란계·젖소', 76, 84, 76, 42],
+            ['당진', 36.8899, 126.6458, '삽교호·대호호', '한우·산란계', 74, 86, 74, 42],
+            ['예산', 36.6824, 126.8480, '예당호·삽교천', '양돈·가금', 70, 78, 76, 44],
+            ['부여', 36.2757, 126.9098, '금강·백마강', '양돈·한우', 64, 72, 74, 40],
+            ['논산', 36.1872, 127.0988, '금강·논산천', '육계·양돈', 68, 70, 82, 40],
+            ['공주', 36.4466, 127.1190, '금강 수계', '한우·가금', 62, 68, 70, 40],
+            ['보령', 36.3335, 126.6129, '웅천천·보령호', '한우·양돈', 60, 68, 66, 38]
+          ]
+        },
+        {
+          id: 'JB', name: '전라북도', short: '전북', lat: 35.72, lng: 127.10, zoom: 9,
+          citiesRaw: [
+            ['김제', 35.8036, 126.8806, '만경강·새만금', '육용오리·산란계', 88, 92, 90, 38],
+            ['부안', 35.7318, 126.7330, '동진강·줄포만', '육용오리·한우', 84, 90, 78, 36],
+            ['정읍', 35.5699, 126.8561, '동진강·고부천', '오리·한우·산란계', 82, 86, 88, 40],
+            ['익산', 35.9483, 126.9578, '만경강·금강호', '산란계·양돈', 79, 84, 82, 42],
+            ['고창', 35.4358, 126.7021, '인천강·곰소만', '오리·양돈', 74, 82, 76, 38],
+            ['군산', 35.9677, 126.7366, '금강호·만경강', '가금·한우', 76, 92, 62, 34],
+            ['완주', 35.9045, 127.1620, '만경강 상류', '육계·한우', 64, 62, 72, 42]
+          ]
+        },
+        {
+          id: 'JN', name: '전라남도', short: '전남', lat: 34.92, lng: 126.92, zoom: 8,
+          citiesRaw: [
+            ['나주', 35.0161, 126.7108, '영산강·만봉천', '육용오리·한우', 87, 88, 92, 36],
+            ['영암', 34.8001, 126.6968, '영산호·영암호', '오리·한우', 82, 90, 82, 34],
+            ['해남', 34.5735, 126.5990, '고천암호·금호호', '한우·오리', 78, 94, 74, 30],
+            ['무안', 34.9904, 126.4816, '영산강 하류', '양돈·오리', 74, 80, 78, 34],
+            ['장흥', 34.6817, 126.9069, '탐진강 수계', '한우·오리', 66, 74, 72, 30],
+            ['순천', 34.9506, 127.4872, '순천만 습지', '한우·가금', 68, 90, 62, 32],
+            ['담양', 35.3212, 126.9882, '영산강 상류', '한우·가금', 62, 64, 70, 34],
+            ['영광', 35.2772, 126.5120, '불갑천·칠산바다', '한우·오리', 68, 78, 72, 32]
+          ]
+        },
+        {
+          id: 'GB', name: '경상북도', short: '경북', lat: 36.35, lng: 128.75, zoom: 8,
+          citiesRaw: [
+            ['영주', 36.8057, 128.6240, '내성천 수계', '산란계·양돈·한우', 76, 58, 78, 86],
+            ['상주', 36.4109, 128.1591, '낙동강 중류', '한우·육계', 70, 66, 80, 58],
+            ['안동', 36.5684, 128.7294, '낙동강·안동호', '한우·산란계', 68, 62, 76, 74],
+            ['의성', 36.3527, 128.6970, '위천 수계', '산란계·양돈', 70, 58, 78, 68],
+            ['경주', 35.8562, 129.2247, '형산강 수계', '한우·양돈', 64, 66, 76, 50],
+            ['포항', 36.0190, 129.3435, '형산강 하류', '한우·양돈', 56, 64, 62, 48],
+            ['구미', 36.1195, 128.3446, '낙동강 중류', '양돈·한우', 58, 62, 66, 52],
+            ['김천', 36.1398, 128.1136, '감천 수계', '육계·양돈', 60, 56, 70, 54]
+          ]
+        },
+        {
+          id: 'GN', name: '경상남도', short: '경남', lat: 35.38, lng: 128.32, zoom: 8,
+          citiesRaw: [
+            ['창원', 35.2280, 128.6811, '주남저수지', '가금·한우', 66, 90, 64, 38],
+            ['합천', 35.5666, 128.1658, '황강 수계', '한우·양돈', 66, 60, 78, 48],
+            ['김해', 35.2285, 128.8894, '낙동강·화포천', '양돈·젖소', 68, 72, 76, 40],
+            ['진주', 35.1800, 128.1076, '남강 수계', '육계·한우', 60, 62, 68, 40],
+            ['밀양', 35.5038, 128.7463, '밀양강·낙동강', '가금·한우', 60, 64, 66, 42],
+            ['거창', 35.6868, 127.9095, '황강 상류', '한우·육계', 58, 52, 72, 46]
+          ]
+        },
+        {
+          id: 'JJ', name: '제주도', short: '제주', lat: 33.38, lng: 126.55, zoom: 10,
+          citiesRaw: [
+            ['제주', 33.4996, 126.5312, '하도리·종달리', '양돈·한우·가금', 62, 78, 74, 24],
+            ['서귀포', 33.2541, 126.5601, '성산읍 오조리', '양돈·한우', 56, 72, 68, 22]
+          ]
+        }
+      ];
+
+      // 3. 내장 농림축산식품부 발생현황 샘플 DB (위·경도 포함)
+      const OUTBREAK_RECORDS = {
+        HPAI: [
+          { provinceShort: '전북', city: '김제', lat: 35.8036, lng: 126.8806, count: 3, lastDate: '2026-12-14', type: '육용오리 농가(H5N1)' },
+          { provinceShort: '충남', city: '서산', lat: 36.7845, lng: 126.4503, count: 2, lastDate: '2026-12-12', type: '산란계·야생조류(H5N1)' },
+          { provinceShort: '전남', city: '나주', lat: 35.0161, lng: 126.7108, count: 2, lastDate: '2026-12-11', type: '육용오리 농가(H5N1)' },
+          { provinceShort: '충북', city: '음성', lat: 36.9403, lng: 127.6905, count: 2, lastDate: '2026-12-09', type: '육용오리·산란계' }
+        ],
+        ASF: [
+          { provinceShort: '경기', city: '연천', lat: 38.0965, lng: 127.0748, count: 2, lastDate: '2026-12-15', type: '야생멧돼지 양성' },
+          { provinceShort: '강원', city: '철원', lat: 38.1468, lng: 127.3133, count: 3, lastDate: '2026-12-13', type: '야생멧돼지 양성' },
+          { provinceShort: '경북', city: '영주', lat: 36.8057, lng: 128.6240, count: 1, lastDate: '2026-11-29', type: '야생멧돼지 양성' }
+        ],
+        LSD: [
+          { provinceShort: '충남', city: '홍성', lat: 36.6012, lng: 126.6608, count: 2, lastDate: '2026-10-22', type: '한우 농가(LSD)' },
+          { provinceShort: '충남', city: '서산', lat: 36.7845, lng: 126.4503, count: 1, lastDate: '2026-10-18', type: '젖소 농가(LSD)' },
+          { provinceShort: '경기', city: '화성', lat: 37.1995, lng: 126.8315, count: 1, lastDate: '2026-10-14', type: '한우 농가(LSD)' }
+        ],
+        FMD: [
+          { provinceShort: '충북', city: '청주', lat: 36.6424, lng: 127.4890, count: 2, lastDate: '2026-12-10', type: '한우·젖소 농가(FMD)' },
+          { provinceShort: '경기', city: '안성', lat: 37.0079, lng: 127.2797, count: 1, lastDate: '2026-12-06', type: '한우·양돈 농가(FMD)' },
+          { provinceShort: '전남', city: '영암', lat: 34.8001, lng: 126.6968, count: 1, lastDate: '2026-11-28', type: '한우 농가(FMD)' }
+        ]
+      };
+
+      // 4. 전국 기본값 및 도별 현실 기상·철새·환경 시나리오 프리셋
+      const NATIONAL_SCENARIO = { temp: -2, humidity: 65, birdIdx: 75, windIdx: 60, historyIdx: 70 };
+      const PROVINCE_SCENARIOS = {
+        GG: { temp: -4, humidity: 62, birdIdx: 72, windIdx: 65, historyIdx: 78 },
+        GW: { temp: -6, humidity: 58, birdIdx: 45, windIdx: 70, historyIdx: 74 },
+        CB: { temp: -3, humidity: 64, birdIdx: 70, windIdx: 55, historyIdx: 72 },
+        CN: { temp: -1, humidity: 68, birdIdx: 85, windIdx: 68, historyIdx: 76 },
+        JB: { temp: 0,  humidity: 72, birdIdx: 88, windIdx: 62, historyIdx: 78 },
+        JN: { temp: 2,  humidity: 74, birdIdx: 90, windIdx: 58, historyIdx: 75 },
+        GB: { temp: -2, humidity: 56, birdIdx: 58, windIdx: 60, historyIdx: 68 },
+        GN: { temp: 1,  humidity: 60, birdIdx: 64, windIdx: 52, historyIdx: 62 },
+        JJ: { temp: 6,  humidity: 78, birdIdx: 76, windIdx: 80, historyIdx: 45 }
+      };
+
+      // 5. 앱 상태
+      const state = {
+        disease: 'HPAI',
+        horizon: 'avg90',
+        manualOverride: false,
+        seasonalData: {},
+        seasonalPeriodText: '',
+        viewLevel: 'NATIONAL',
+        selectedProvinceId: null,
+        selectedCityKey: null,
+        filter: 'ALL',
+        search: '',
+        sort: 'score_desc',
+        temp: NATIONAL_SCENARIO.temp,
+        humidity: NATIONAL_SCENARIO.humidity,
+        birdIdx: NATIONAL_SCENARIO.birdIdx,
+        windIdx: NATIONAL_SCENARIO.windIdx,
+        historyIdx: NATIONAL_SCENARIO.historyIdx,
+        showOutbreakPins: true,
+        computedProvinces: [],
+        allCities: []
+      };
+
+      let map = null;
+      let overlayLayer = null;
+      let outbreakLayer = null;
+      let KOREA_BOUNDS = null;
+      const cityMarkersMap = {};
+
+      // 유틸
+      const clamp = (v, min, max) => Math.max(min, Math.min(max, Math.round(v)));
+
+      function haversineKm(lat1, lon1, lat2, lon2) {
+        const R = 6371;
+        const toRad = d => (d * Math.PI) / 180;
+        const dLat = toRad(lat2 - lat1);
+        const dLon = toRad(lon2 - lon1);
+        const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLon / 2) ** 2;
+        return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+      }
+
+      function getLevel(score) {
+        if (score >= 70) return { key: 'HIGH', label: '경계', fill: '#dc2626', soft: '#fee2e2', text: '#7f1d1d' };
+        if (score >= 45) return { key: 'MEDIUM', label: '주의', fill: '#d97706', soft: '#fef3c7', text: '#78350f' };
+        return { key: 'LOW', label: '관심', fill: '#16a34a', soft: '#dcfce7', text: '#14532d' };
+      }
+
+      function getActionText(levelKey) {
+        if (levelKey === 'HIGH') return '거점소독 24h·우선 시료채취';
+        if (levelKey === 'MEDIUM') return '주 2회 예찰·진입로 소독';
+        return '상시 예방·주간 모니터링';
+      }
+
+      function getActiveProvince() {
+        return state.computedProvinces.find(p => p.id === state.selectedProvinceId) || null;
+      }
+
+      // 6. Leaflet 지도 초기화 (Esri WorldImagery 위성 지도 단일 고정 + 50km 최소 축소 제한)
+      function initLeafletMap() {
+        const mapEl = document.getElementById('leaflet-map');
+        if (!mapEl || typeof L === 'undefined') return;
+
+        KOREA_BOUNDS = L.latLngBounds([32.0, 123.5], [39.5, 132.5]);
+        map = L.map('leaflet-map', {
+          center: [36.35, 127.85],
+          zoom: 7,
+          minZoom: 7,
+          maxZoom: 14,
+          maxBounds: KOREA_BOUNDS,
+          maxBoundsViscosity: 0.85,
+          zoomControl: true
+        });
+
+        L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {
+          attribution: 'Tiles &copy; Esri &mdash; Source: Esri, Maxar, Earthstar Geographics',
+          maxZoom: 19
+        }).addTo(map);
+
+        L.control.scale({ imperial: false, position: 'bottomleft' }).addTo(map);
+        overlayLayer = L.layerGroup().addTo(map);
+        outbreakLayer = L.layerGroup().addTo(map);
+
+        setTimeout(() => { if (map) map.invalidateSize(); }, 250);
+        window.addEventListener('resize', () => { if (map) map.invalidateSize(); });
+      }
+
+      // 7. 시·군별 질병 위험도 계산 (Haversine 거리 + 개월 차별 도별 예보 기반)
+      function getSeasonalBioFactor(diseaseKey, hKey) {
+        if (diseaseKey === 'HPAI') {
+          return hKey === 'm1' ? 1.08 : hKey === 'm2' ? 0.96 : hKey === 'm3' ? 0.74 : 0.95;
+        }
+        if (diseaseKey === 'LSD') {
+          return hKey === 'm1' ? 0.72 : hKey === 'm2' ? 0.84 : hKey === 'm3' ? 1.12 : 0.90;
+        }
+        if (diseaseKey === 'FMD') {
+          return hKey === 'm1' ? 1.02 : hKey === 'm2' ? 1.05 : hKey === 'm3' ? 1.08 : 1.04;
+        }
+        return 1.0;
+      }
+
+      function calcCityDisease(p, raw, diseaseKey, horizonOverride = null) {
+        const cfg = DISEASE_CONFIG[diseaseKey];
+        const [name, lat, lng, , , baseRisk, birdW, densityW, asfW] = raw;
+        const obList = OUTBREAK_RECORDS[diseaseKey] || [];
+        const hKey = horizonOverride || state.horizon;
+
+        const provForecast = state.seasonalData[p.id]?.[hKey];
+        const useLocalForecast = !state.manualOverride && Boolean(provForecast);
+
+        const effTemp = useLocalForecast ? provForecast.temp : state.temp;
+        const effHum = useLocalForecast ? provForecast.humidity : state.humidity;
+        const effWindIdx = useLocalForecast ? provForecast.windIdx : state.windIdx;
+        const bioFactor = useLocalForecast ? getSeasonalBioFactor(diseaseKey, hKey) : 1.0;
+
+        const tempScore = clamp(100 - Math.abs(effTemp - cfg.optTemp) * 2.5, 20, 100);
+        const humScore = clamp(100 - Math.abs(effHum - cfg.optHumidity) * 1.1, 30, 100);
+        const weatherBase = clamp(tempScore * 0.65 + humScore * 0.35, 22, 100);
+        const historyMult = 0.55 + (state.historyIdx / 100) * 0.72;
+        const birdMult = (0.40 + (state.birdIdx / 100) * 0.88) * bioFactor;
+        const windMult = 0.84 + (effWindIdx / 100) * 0.32;
+
+        let nearestKm = Infinity;
+        let nearestName = '없음';
+        let directCount = 0;
+
+        obList.forEach(ob => {
+          if (ob.count <= 0) return;
+          const d = haversineKm(lat, lng, ob.lat, ob.lng);
+          if (d < nearestKm) {
+            nearestKm = d;
+            nearestName = `${ob.provinceShort} ${ob.city}`;
+          }
+          if (ob.provinceShort === p.short && ob.city === name) {
+            directCount += ob.count;
+          }
+        });
+
+        let spreadBonus = 0;
+        if (directCount > 0) {
+          spreadBonus = clamp(12 + directCount * 4, 0, 25);
+        } else if (nearestKm < 120) {
+          spreadBonus = clamp((1 - nearestKm / 120) * 18, 0, 18);
+        }
+
+        const bh = diseaseKey === 'ASF' ? asfW : (diseaseKey === 'FMD' ? Math.round((baseRisk + densityW) * 0.48) : (diseaseKey === 'LSD' ? Math.round(baseRisk * 0.85) : baseRisk));
+        const bb = diseaseKey === 'HPAI' ? birdW : Math.round(birdW * 0.35);
+
+        const history = clamp(bh * historyMult + spreadBonus, 10, 100);
+        const bird = clamp(bb * birdMult * cfg.birdFactor, 10, 100);
+        const density = clamp(densityW * (0.93 + (effWindIdx / 100) * 0.14), 10, 100);
+        const weather = clamp(weatherBase * (0.72 + (birdW / 100) * 0.28), 15, 100);
+
+        const total = clamp(
+          (history * cfg.weights.history + weather * cfg.weights.weather + bird * cfg.weights.bird + density * cfg.weights.density) * windMult * (diseaseKey !== 'HPAI' ? bioFactor : 1.0),
+          10, 100
+        );
+
+        return {
+          total,
+          effTemp,
+          effHum,
+          effWindIdx,
+          scores: { history, weather, bird, density },
+          directCount,
+          nearestKm: nearestKm === Infinity ? null : Math.round(nearestKm),
+          nearestName
+        };
+      }
+
+      function buildReason(city) {
+        const parts = [];
+        if (city.directCount > 0) {
+          parts.push(`직접 발생 ${city.directCount}건`);
+        } else if (city.nearestKm !== null && city.nearestKm <= 60) {
+          parts.push(`최근 발생지 ${city.nearestKm}km 인접`);
+        }
+        if (state.disease === 'HPAI' && city.scores.bird >= 75) {
+          parts.push('철새도래지 밀집');
+        } else if (city.scores.density >= 78) {
+          parts.push('사육 밀집');
+        }
+        if (state.disease === 'ASF' && ['경기', '강원', '경북'].includes(city.provinceShort)) {
+          parts.push('야생멧돼지 접경');
+        } else if (state.disease === 'FMD' && state.humidity >= 60 && state.windIdx >= 55 && parts.length < 2) {
+          parts.push('공기·바람 전파 주의');
+        } else if (state.disease === 'HPAI' && state.temp <= 2 && state.windIdx >= 55 && parts.length < 2) {
+          parts.push('한파·북서풍 영향');
+        }
+        if (parts.length === 0) {
+          parts.push(`${city.wetland}·${city.topFactor}`);
+        }
+        return parts.slice(0, 2).join(' · ');
+      }
+
+      // 8. 전체 데이터 계산
+      function computeAll() {
+        const allCities = [];
+        state.computedProvinces = PROVINCE_DB.map(p => {
+          const cities = p.citiesRaw.map((raw, idx) => {
+            const [name, lat, lng, wetland, livestock] = raw;
+            const hpai = calcCityDisease(p, raw, 'HPAI');
+            const asf = calcCityDisease(p, raw, 'ASF');
+            const lsd = calcCityDisease(p, raw, 'LSD');
+            const fmd = calcCityDisease(p, raw, 'FMD');
+            const byDisease = { HPAI: hpai.total, ASF: asf.total, LSD: lsd.total, FMD: fmd.total };
+            const active = state.disease === 'ASF' ? asf : (state.disease === 'LSD' ? lsd : (state.disease === 'FMD' ? fmd : hpai));
+            const level = getLevel(active.total);
+
+            const topFactor = [
+              { name: '과거 발생 인접도', score: active.scores.history },
+              { name: '기상 적합도', score: active.scores.weather },
+              { name: '철새 개체수·활동', score: active.scores.bird },
+              { name: '사육 밀집도', score: active.scores.density }
+            ].sort((a, b) => b.score - a.score)[0].name;
+
+            const cityObj = {
+              key: `${p.id}-${idx}`,
+              provinceId: p.id,
+              provinceName: p.name,
+              provinceShort: p.short,
+              name, lat, lng, wetland, livestock,
+              directCount: active.directCount,
+              nearestKm: active.nearestKm,
+              nearestName: active.nearestName,
+              effTemp: active.effTemp,
+              effHum: active.effHum,
+              scores: active.scores,
+              byDisease,
+              topFactor,
+              total: active.total,
+              level,
+              action: getActionText(level.key)
+            };
+            cityObj.reason = buildReason(cityObj);
+            allCities.push(cityObj);
+            return cityObj;
+          }).sort((a, b) => b.total - a.total);
+
+          const avg = Math.round(cities.reduce((s, c) => s + c.total, 0) / cities.length);
+          return {
+            ...p,
+            cities,
+            total: avg,
+            byDisease: {
+              HPAI: Math.round(cities.reduce((s, c) => s + c.byDisease.HPAI, 0) / cities.length),
+              ASF: Math.round(cities.reduce((s, c) => s + c.byDisease.ASF, 0) / cities.length),
+              LSD: Math.round(cities.reduce((s, c) => s + c.byDisease.LSD, 0) / cities.length),
+              FMD: Math.round(cities.reduce((s, c) => s + c.byDisease.FMD, 0) / cities.length)
+            },
+            level: getLevel(avg)
+          };
+        }).sort((a, b) => b.total - a.total);
+
+        state.allCities = allCities.sort((a, b) => b.total - a.total);
+        document.getElementById('db-count-badge').textContent = `위성 지도 · 9개 도 ${state.allCities.length}개 시·군`;
+      }
+
+      // 9. 시뮬레이터 슬라이더 동기화
+      function applyScenario(sc, regionLabel) {
+        state.temp = sc.temp;
+        state.humidity = sc.humidity;
+        state.birdIdx = sc.birdIdx;
+        state.windIdx = sc.windIdx;
+        state.historyIdx = sc.historyIdx;
+
+        document.getElementById('sim-temp').value = sc.temp;
+        document.getElementById('val-temp').textContent = `${sc.temp > 0 ? '+' : ''}${sc.temp}°C`;
+        document.getElementById('sim-humidity').value = sc.humidity;
+        document.getElementById('val-humidity').textContent = `${sc.humidity}%`;
+        document.getElementById('sim-bird').value = sc.birdIdx;
+        document.getElementById('val-bird').textContent = `${sc.birdIdx}`;
+        document.getElementById('sim-wind').value = sc.windIdx;
+        document.getElementById('val-wind').textContent = `${sc.windIdx}`;
+        document.getElementById('sim-history').value = sc.historyIdx;
+        document.getElementById('val-history').textContent = `${sc.historyIdx}`;
+        document.getElementById('sim-region-badge').textContent = `연동 지역: ${regionLabel}`;
+      }
+
+      function getActiveScenarioForScope(pid = null) {
+        const base = pid ? (PROVINCE_SCENARIOS[pid] || NATIONAL_SCENARIO) : NATIONAL_SCENARIO;
+        const seasonalScope = pid ? state.seasonalData[pid] : state.seasonalData.NATIONAL;
+        if (!seasonalScope || !seasonalScope[state.horizon]) {
+          return { ...base, sourceLabel: '기준값' };
+        }
+        const s = seasonalScope[state.horizon];
+        return {
+          temp: s.temp,
+          humidity: s.humidity,
+          birdIdx: base.birdIdx,
+          windIdx: s.windIdx,
+          historyIdx: base.historyIdx,
+          sourceLabel: '3개월 기상예보'
+        };
+      }
+
+      function render3MonthCards() {
+        const grid = document.getElementById('forecast-3m-grid');
+        if (!grid) return;
+        const p = getActiveProvince();
+        const scope = p ? state.seasonalData[p.id] : state.seasonalData.NATIONAL;
+        if (!scope) {
+          grid.innerHTML = '<div class="f3m-meta" style="grid-column:1/-1;">Open-Meteo 향후 3개월(90일) 계절 기상 예보를 불러오는 중입니다...</div>';
+          return;
+        }
+
+        const items = [
+          { key: 'm1', title: '1개월 후 (D+1 ~ D+30)' },
+          { key: 'm2', title: '2개월 후 (D+31 ~ D+60)' },
+          { key: 'm3', title: '3개월 후 (D+61 ~ D+90)' }
+        ];
+        grid.innerHTML = '';
+        items.forEach(({ key, title }) => {
+          const d = scope[key];
+          if (!d) return;
+          const card = document.createElement('div');
+          card.className = `f3m-card${state.horizon === key ? ' active' : ''}`;
+          card.innerHTML = `
+            <div class="f3m-top">
+              <span>${title}</span>
+              <span class="sim-val">${d.temp > 0 ? '+' : ''}${d.temp}°C</span>
+            </div>
+            <div class="f3m-meta">평균 습도 ${d.humidity}% · 최대풍속 ${d.windKmh}km/h · 강수 ${d.precipMm}mm</div>
+          `;
+          card.addEventListener('click', () => {
+            state.manualOverride = false;
+            state.horizon = key;
+            document.querySelectorAll('.horizon-btn').forEach(b => b.classList.toggle('active', b.dataset.horizon === key));
+            const ap = getActiveProvince();
+            const sc = getActiveScenarioForScope(ap ? ap.id : null);
+            applyScenario(sc, ap ? `${ap.name} (${sc.sourceLabel})` : `전국 평균 (${sc.sourceLabel})`);
+            updateAll();
+          });
+          grid.appendChild(card);
+        });
+      }
+
+      function summarizeSeasonalWindow(daily, startIdx, endIdx) {
+        let sumT = 0, sumH = 0, sumW = 0, sumP = 0, cnt = 0;
+        const limit = Math.min(endIdx, daily.time.length);
+        for (let i = startIdx; i < limit; i++) {
+          const t = daily.temperature_2m_mean?.[i];
+          const h = daily.relative_humidity_2m_mean?.[i];
+          const w = daily.wind_speed_10m_max?.[i];
+          const p = daily.precipitation_sum?.[i];
+          if (t !== null && t !== undefined) {
+            sumT += t;
+            sumH += (h ?? 65);
+            sumW += (w ?? 15);
+            sumP += (p ?? 0);
+            cnt++;
+          }
+        }
+        if (cnt === 0) return null;
+        const avgTemp = Math.round(sumT / cnt);
+        const avgHum = clamp(Math.round(sumH / cnt), 20, 95);
+        const avgWindKmh = Math.round((sumW / cnt) * 10) / 10;
+        const windIdx = clamp(Math.round((avgWindKmh / 32) * 100), 15, 100);
+        return { temp: avgTemp, humidity: avgHum, windKmh: avgWindKmh, windIdx, precipMm: Math.round(sumP) };
+      }
+
+      async function loadSeasonalWeather() {
+        try {
+          const lats = PROVINCE_DB.map(p => p.lat).join(',');
+          const lons = PROVINCE_DB.map(p => p.lng).join(',');
+          const url = `https://seasonal-api.open-meteo.com/v1/seasonal?latitude=${lats}&longitude=${lons}&daily=temperature_2m_mean,relative_humidity_2m_mean,precipitation_sum,wind_speed_10m_max&timezone=Asia%2FSeoul`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('Seasonal API HTTP ' + res.status);
+          const raw = await res.json();
+          const list = Array.isArray(raw) ? raw : [raw];
+
+          const natBuckets = { avg90: [], m1: [], m2: [], m3: [] };
+          PROVINCE_DB.forEach((p, idx) => {
+            const daily = list[idx]?.daily;
+            if (!daily || !daily.time) return;
+            const d90 = summarizeSeasonalWindow(daily, 0, 90);
+            const m1 = summarizeSeasonalWindow(daily, 0, 30);
+            const m2 = summarizeSeasonalWindow(daily, 30, 60);
+            const m3 = summarizeSeasonalWindow(daily, 60, 90);
+            state.seasonalData[p.id] = { avg90: d90, m1, m2, m3 };
+            if (d90) natBuckets.avg90.push(d90);
+            if (m1) natBuckets.m1.push(m1);
+            if (m2) natBuckets.m2.push(m2);
+            if (m3) natBuckets.m3.push(m3);
+            if (idx === 0 && daily.time.length >= 90) {
+              state.seasonalPeriodText = `${daily.time[0]} ~ ${daily.time[89]}`;
+            }
+          });
+
+          const avgBucket = (arr) => {
+            if (!arr.length) return null;
+            return {
+              temp: Math.round(arr.reduce((s, x) => s + x.temp, 0) / arr.length),
+              humidity: clamp(Math.round(arr.reduce((s, x) => s + x.humidity, 0) / arr.length), 20, 95),
+              windKmh: Math.round((arr.reduce((s, x) => s + x.windKmh, 0) / arr.length) * 10) / 10,
+              windIdx: clamp(Math.round(arr.reduce((s, x) => s + x.windIdx, 0) / arr.length), 15, 100),
+              precipMm: Math.round(arr.reduce((s, x) => s + x.precipMm, 0) / arr.length)
+            };
+          };
+
+          state.seasonalData.NATIONAL = {
+            avg90: avgBucket(natBuckets.avg90),
+            m1: avgBucket(natBuckets.m1),
+            m2: avgBucket(natBuckets.m2),
+            m3: avgBucket(natBuckets.m3)
+          };
+
+          const descEl = document.getElementById('sim-forecast-desc');
+          if (descEl && state.seasonalPeriodText) {
+            descEl.textContent = `Open-Meteo 계절 예보 (${state.seasonalPeriodText}, 90일) 기반 자동 예측입니다. 월별 카드 또는 슬라이더로 조건을 조정할 수 있습니다.`;
+          }
+
+          const ap = getActiveProvince();
+          const sc = getActiveScenarioForScope(ap ? ap.id : null);
+          applyScenario(sc, ap ? `${ap.name} (${sc.sourceLabel})` : `전국 평균 (${sc.sourceLabel})`);
+          updateAll();
+        } catch (err) {
+          const descEl = document.getElementById('sim-forecast-desc');
+          if (descEl) descEl.textContent = '3개월 계절 예보 API 연결 실패 — 내장 기준 시나리오 값으로 예측합니다.';
+          render3MonthCards();
+        }
+      }
+
+      // 10. 렌더링 함수들
+      function renderKPIs() {
+        const cfg = DISEASE_CONFIG[state.disease];
+        const p = getActiveProvince();
+        const items = (state.viewLevel === 'PROVINCE' && p) ? p.cities : state.allCities;
+        const obList = (OUTBREAK_RECORDS[state.disease] || []).filter(o => o.count > 0);
+        const totalOb = obList.reduce((s, o) => s + o.count, 0);
+
+        document.getElementById('kpi-disease-name').textContent = cfg.name;
+        document.getElementById('kpi-scope-count').textContent = (state.viewLevel === 'PROVINCE' && p)
+          ? `${p.name} ${items.length}개 시·군 분석 중`
+          : `전국 ${items.length}개 시·군 분석 중`;
+        document.getElementById('kpi-high').textContent = items.filter(x => x.level.key === 'HIGH').length;
+        document.getElementById('kpi-medium').textContent = items.filter(x => x.level.key === 'MEDIUM').length;
+        document.getElementById('kpi-low').textContent = items.filter(x => x.level.key === 'LOW').length;
+        document.getElementById('kpi-unit-high').textContent = '개 시·군';
+        const avg = items.length ? Math.round(items.reduce((s, x) => s + x.total, 0) / items.length) : 0;
+        document.getElementById('kpi-avg-text').textContent = `평균 위험도 ${avg}점`;
+        document.getElementById('kpi-outbreaks').textContent = totalOb;
+        document.getElementById('kpi-outbreak-cities').textContent = `${obList.length}개 시·군 발생 반영`;
+        document.getElementById('outbreak-summary-pill').textContent = `${cfg.name} 발생현황 ${totalOb}건 (${obList.length}개 시·군)`;
+      }
+
+      function renderTop10() {
+        const horizonLabels = { avg90: '3개월 전체', m1: '1개월 후', m2: '2개월 후', m3: '3개월 후' };
+        const hLabel = horizonLabels[state.horizon] || '3개월 전체';
+        const titleEl = document.getElementById('top10-title');
+        if (titleEl) titleEl.textContent = `향후 예상 질병 발생 지역 TOP 10 (${hLabel})`;
+
+        // 기준(1개월 후 또는 3개월 전체) 대비 순위 변동 계산
+        const compareKey = state.horizon === 'm2' || state.horizon === 'm3' ? 'm1' : 'avg90';
+        const baseRanks = new Map();
+        if (state.horizon !== 'avg90' && !state.manualOverride) {
+          const baseList = [];
+          PROVINCE_DB.forEach(p => {
+            p.citiesRaw.forEach((raw, idx) => {
+              const res = calcCityDisease(p, raw, state.disease, compareKey);
+              baseList.push({ key: `${p.id}-${idx}`, total: res.total });
+            });
+          });
+          baseList.sort((a, b) => b.total - a.total);
+          baseList.forEach((item, i) => baseRanks.set(item.key, i + 1));
+        }
+
+        const top10 = state.allCities.slice(0, 10);
+        document.getElementById('top10-desc').textContent = `${DISEASE_CONFIG[state.disease].name} · ${hLabel} 예측 기준 상위 10개 시·군 — 카드를 클릭하면 아래 위성 지도가 즉시 이동(flyTo)합니다.`;
+        const grid = document.getElementById('top10-grid');
+        grid.innerHTML = '';
+
+        top10.forEach((c, idx) => {
+          const rank = idx + 1;
+          let deltaHtml = '';
+          if (baseRanks.has(c.key)) {
+            const prevRank = baseRanks.get(c.key);
+            const diff = prevRank - rank;
+            if (prevRank > 10) {
+              deltaHtml = '<span style="font-size:0.68rem;font-weight:800;color:#2563eb;margin-left:4px;">NEW</span>';
+            } else if (diff > 0) {
+              deltaHtml = `<span style="font-size:0.68rem;font-weight:800;color:#dc2626;margin-left:4px;">▲${diff}</span>`;
+            } else if (diff < 0) {
+              deltaHtml = `<span style="font-size:0.68rem;font-weight:800;color:#64748b;margin-left:4px;">▼${Math.abs(diff)}</span>`;
+            }
+          }
+
+          const card = document.createElement('div');
+          card.className = `top10-card${c.key === state.selectedCityKey ? ' active' : ''}`;
+          card.innerHTML = `
+            <div class="top10-card-head">
+              <div class="item-title">${rank}. ${c.provinceShort} ${c.name}${deltaHtml}</div>
+              <span class="level-pill" style="background:${c.level.soft};color:${c.level.text};">${c.total}점 · ${c.level.label}</span>
+            </div>
+            <div class="reason-line">${c.reason}</div>
+            <div style="font-size:0.69rem;color:var(--text-muted);font-weight:600;">예보 기온 ${c.effTemp > 0 ? '+' : ''}${c.effTemp}°C · 습도 ${c.effHum}%</div>
+          `;
+          card.addEventListener('click', () => enterProvinceAndCity(c.provinceId, c.key));
+          grid.appendChild(card);
+        });
+      }
+
+      function renderOutbreakPins() {
+        if (!outbreakLayer) return;
+        outbreakLayer.clearLayers();
+        if (!state.showOutbreakPins) return;
+
+        const obList = (OUTBREAK_RECORDS[state.disease] || []).filter(o => o.count > 0);
+        obList.forEach(ob => {
+          const pinIcon = L.divIcon({
+            className: '',
+            html: `<div class="outbreak-pin-wrap" title="발생현황: ${ob.provinceShort} ${ob.city} (${ob.count}건)"><span class="outbreak-pulse"></span><span class="outbreak-core">${ob.count}</span></div>`,
+            iconSize: [26, 26],
+            iconAnchor: [13, 13]
+          });
+          L.marker([ob.lat, ob.lng], { icon: pinIcon, zIndexOffset: 900 })
+            .addTo(outbreakLayer)
+            .bindPopup(`
+              <div style="min-width:190px;font-size:0.78rem;line-height:1.45;">
+                <div style="color:#b91c1c;font-weight:900;margin-bottom:4px;">[발생현황] ${ob.provinceShort} ${ob.city}</div>
+                <div><strong>누적 건수:</strong> ${ob.count}건</div>
+                <div><strong>최근 발생일:</strong> ${ob.lastDate}</div>
+                <div><strong>발생 유형:</strong> ${ob.type}</div>
+              </div>
+            `);
+        });
+      }
+
+      function renderMapOverlays() {
+        if (!overlayLayer) return;
+        overlayLayer.clearLayers();
+        Object.keys(cityMarkersMap).forEach(k => delete cityMarkersMap[k]);
+        renderOutbreakPins();
+
+        const titleEl = document.getElementById('map-card-title');
+        const descEl = document.getElementById('map-card-desc');
+        const backBtn = document.getElementById('btn-back-national');
+        const bc = document.getElementById('breadcrumb');
+
+        if (state.viewLevel === 'NATIONAL') {
+          titleEl.textContent = '1단계: 대한민국 위성 지도 (질병별 위험도 오버레이)';
+          descEl.textContent = `${DISEASE_CONFIG[state.disease].name} 기준 위험도 점수가 도 반경과 뱃지에 표시됩니다.`;
+          backBtn.style.display = 'none';
+          bc.innerHTML = '<span class="breadcrumb-current">전국</span>';
+
+          state.computedProvinces.forEach(p => {
+            L.circle([p.lat, p.lng], {
+              radius: 25000 + p.total * 270,
+              color: p.level.fill,
+              weight: 2.5,
+              fillColor: p.level.fill,
+              fillOpacity: 0.24
+            }).addTo(overlayLayer).on('click', () => enterProvince(p.id));
+
+            const icon = L.divIcon({
+              className: '',
+              html: `<div class="prov-marker-badge" style="border-color:${p.level.fill};">
+                       <span class="prov-badge-name">${p.short} · ${p.total}점</span>
+                     </div>`,
+              iconSize: [92, 30],
+              iconAnchor: [46, 15]
+            });
+            L.marker([p.lat, p.lng], { icon })
+              .addTo(overlayLayer)
+              .bindTooltip(`<strong>${p.name}</strong><br>${DISEASE_CONFIG[state.disease].name}: ${p.total}점 (${p.level.label})<br><span style="color:#64748b;">클릭하여 시·군 확대</span>`, { direction: 'top', offset: [0, -16] })
+              .on('click', () => enterProvince(p.id));
+          });
+          return;
+        }
+
+        const p = getActiveProvince();
+        if (!p) { goNational(); return; }
+
+        titleEl.textContent = `2단계: ${p.name} 시·군 위성 확대 지도 (${p.cities.length}개 지자체)`;
+        descEl.textContent = `시·군 마커를 클릭하면 ${DISEASE_CONFIG[state.disease].name} 위험도, 예측 사유 및 발생현황 팝업이 표시됩니다.`;
+        backBtn.style.display = 'inline-flex';
+        bc.innerHTML = `<button type="button" class="breadcrumb-btn" id="bc-home">전국</button><span>›</span><span class="breadcrumb-current">${p.name}</span>`;
+        const bcHome = document.getElementById('bc-home');
+        if (bcHome) bcHome.addEventListener('click', goNational);
+
+        p.cities.forEach(c => {
+          const isSel = state.selectedCityKey === c.key;
+          L.circle([c.lat, c.lng], {
+            radius: 5000 + c.total * 110,
+            color: c.level.fill,
+            weight: isSel ? 2.5 : 1.5,
+            fillColor: c.level.fill,
+            fillOpacity: isSel ? 0.36 : 0.22
+          }).addTo(overlayLayer);
+
+          const size = isSel ? 34 : 28;
+          const icon = L.divIcon({
+            className: '',
+            html: `<div style="position:relative;">
+                     <div class="city-marker-dot ${isSel ? 'selected' : ''}" style="width:${size}px;height:${size}px;background:${c.level.fill};">${c.total}</div>
+                     <div class="city-marker-label">${c.name}</div>
+                   </div>`,
+            iconSize: [size, size],
+            iconAnchor: [size / 2, size / 2]
+          });
+
+          const popupHtml = `
+            <div style="min-width:225px;font-size:0.78rem;line-height:1.45;">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:5px;">
+                <strong style="font-size:0.9rem;color:#0f172a;">${c.provinceShort} ${c.name}</strong>
+                <span style="padding:2px 7px;border-radius:999px;font-weight:800;font-size:0.7rem;background:${c.level.soft};color:${c.level.text};">${DISEASE_CONFIG[state.disease].short} ${c.total}점 · ${c.level.label}</span>
+              </div>
+              <div style="color:#0f2942;font-weight:700;margin-bottom:3px;">예측 사유: ${c.reason}</div>
+              <div style="color:#475569;"><strong>철새도래지:</strong> ${c.wetland}</div>
+              <div style="color:#475569;"><strong>주요 축종:</strong> ${c.livestock}</div>
+              <div style="color:#475569;"><strong>권장 조치:</strong> ${c.action}</div>
+              <div style="color:#b91c1c;"><strong>최단 발생 거리:</strong> ${c.nearestKm !== null ? `${c.nearestKm}km (${c.nearestName})` : '없음'}</div>
+            </div>
+          `;
+
+          const marker = L.marker([c.lat, c.lng], { icon })
+            .addTo(overlayLayer)
+            .bindPopup(popupHtml, { offset: [0, -10] })
+            .on('click', () => selectCity(c.key, false));
+          cityMarkersMap[c.key] = marker;
+        });
+      }
+
+      function renderTable() {
+        const p = getActiveProvince();
+        const scopeItems = (state.viewLevel === 'PROVINCE' && p) ? p.cities : state.allCities;
+        document.getElementById('table-title').textContent = (state.viewLevel === 'PROVINCE' && p)
+          ? `${p.name} 시·군 우선 예찰 순위표 (${p.cities.length}개)`
+          : `전국 시·군 우선 예찰 순위표 (${state.allCities.length}개)`;
+
+        const q = state.search.trim().toLowerCase();
+        let rows = scopeItems.filter(c => {
+          if (state.filter !== 'ALL' && c.level.key !== state.filter) return false;
+          if (!q) return true;
+          return `${c.provinceName} ${c.provinceShort} ${c.name} ${c.wetland} ${c.livestock}`.toLowerCase().includes(q);
+        });
+
+        if (state.sort === 'score_asc') rows.sort((a, b) => a.total - b.total);
+        else if (state.sort === 'dist_asc') rows.sort((a, b) => (a.nearestKm ?? 9999) - (b.nearestKm ?? 9999));
+        else if (state.sort === 'name_asc') rows.sort((a, b) => a.name.localeCompare(b.name, 'ko'));
+        else rows.sort((a, b) => b.total - a.total);
+
+        const tbody = document.getElementById('table-body');
+        tbody.innerHTML = '';
+
+        rows.forEach((c, idx) => {
+          const tr = document.createElement('tr');
+          if (c.key === state.selectedCityKey) tr.className = 'active-row';
+          tr.innerHTML = `
+            <td style="text-align:center;font-weight:800;color:var(--text-muted);">${idx + 1}</td>
+            <td style="font-weight:700;color:var(--navy);">${c.provinceShort}</td>
+            <td style="font-weight:800;">${c.name}</td>
+            <td style="text-align:center;"><span class="level-pill" style="background:${c.level.soft};color:${c.level.text};">${c.level.label}</span></td>
+            <td style="text-align:right;font-weight:900;color:var(--navy);">${c.total}점</td>
+            <td style="text-align:right;font-weight:700;color:${c.nearestKm !== null && c.nearestKm <= 50 ? '#b91c1c' : '#475569'};">${c.nearestKm !== null ? `${c.nearestKm}km` : '-'}</td>
+            <td>${c.topFactor}</td>
+            <td style="color:var(--text-muted);">${c.action}</td>
+          `;
+          tr.addEventListener('click', () => enterProvinceAndCity(c.provinceId, c.key));
+          tbody.appendChild(tr);
+        });
+      }
+
+      function updateAll() {
+        computeAll();
+        renderKPIs();
+        renderTop10();
+        renderMapOverlays();
+        render3MonthCards();
+        renderTable();
+      }
+
+      // 11. 지도 드릴다운 / 이동 함수
+      function enterProvince(pid) {
+        state.viewLevel = 'PROVINCE';
+        state.selectedProvinceId = pid;
+        const meta = PROVINCE_DB.find(x => x.id === pid);
+        const sc = getActiveScenarioForScope(pid);
+        applyScenario(sc, meta ? `${meta.name} (${sc.sourceLabel})` : '전국 평균');
+        computeAll();
+        const p = getActiveProvince();
+        state.selectedCityKey = p && p.cities.length ? p.cities[0].key : null;
+        renderKPIs();
+        renderTop10();
+        renderMapOverlays();
+        render3MonthCards();
+        renderTable();
+        if (map && p && p.cities.length) {
+          const provinceBounds = L.latLngBounds(p.cities.map(c => [c.lat, c.lng])).pad(0.18);
+          const provinceZoom = Math.max(8, map.getBoundsZoom(provinceBounds));
+          map.setMaxBounds(null);
+          map.setMinZoom(7);
+          map.once('moveend', () => {
+            if (state.viewLevel === 'PROVINCE' && state.selectedProvinceId === pid) {
+              map.setMinZoom(provinceZoom);
+              map.setMaxBounds(provinceBounds.pad(0.25));
+            }
+          });
+          map.flyToBounds(provinceBounds, { padding: [30, 30], duration: 0.6 });
+        }
+      }
+
+      function enterProvinceAndCity(pid, ckey) {
+        state.viewLevel = 'PROVINCE';
+        state.selectedProvinceId = pid;
+        state.selectedCityKey = ckey;
+        const meta = PROVINCE_DB.find(x => x.id === pid);
+        const sc = getActiveScenarioForScope(pid);
+        applyScenario(sc, meta ? `${meta.name} (${sc.sourceLabel})` : '전국 평균');
+        computeAll();
+        const p = getActiveProvince();
+        const c = p ? p.cities.find(x => x.key === ckey) : null;
+        renderKPIs();
+        renderTop10();
+        renderMapOverlays();
+        render3MonthCards();
+        renderTable();
+        if (map && c && p) {
+          const provinceBounds = L.latLngBounds(p.cities.map(x => [x.lat, x.lng])).pad(0.18);
+          const provinceZoom = Math.max(8, map.getBoundsZoom(provinceBounds));
+          map.setMaxBounds(null);
+          map.setMinZoom(7);
+          document.getElementById('leaflet-map').scrollIntoView({ behavior: 'smooth', block: 'center' });
+          map.once('moveend', () => {
+            if (state.viewLevel === 'PROVINCE' && state.selectedProvinceId === pid) {
+              map.setMinZoom(provinceZoom);
+              map.setMaxBounds(provinceBounds.pad(0.25));
+            }
+            if (cityMarkersMap[ckey]) cityMarkersMap[ckey].openPopup();
+          });
+          map.flyTo([c.lat, c.lng], Math.max(p.zoom + 1, 10), { duration: 0.7 });
+        }
+      }
+
+      function selectCity(ckey, shouldFly) {
+        state.selectedCityKey = ckey;
+        const p = getActiveProvince();
+        const c = p ? p.cities.find(x => x.key === ckey) : null;
+        renderTop10();
+        renderMapOverlays();
+        renderTable();
+        if (map && c && shouldFly) {
+          map.flyTo([c.lat, c.lng], Math.max(map.getZoom(), 10), { duration: 0.5 });
+        }
+        setTimeout(() => { if (cityMarkersMap[ckey]) cityMarkersMap[ckey].openPopup(); }, shouldFly ? 520 : 60);
+      }
+
+      function goNational() {
+        state.viewLevel = 'NATIONAL';
+        state.selectedProvinceId = null;
+        state.selectedCityKey = null;
+        const sc = getActiveScenarioForScope(null);
+        applyScenario(sc, `전국 평균 (${sc.sourceLabel})`);
+        updateAll();
+        if (map) {
+          map.setMinZoom(7);
+          map.setMaxBounds(KOREA_BOUNDS);
+          map.flyTo([36.35, 127.85], 7, { duration: 0.7 });
+        }
+      }
+
+      function populateCityPresetSelect() {
+        const sel = document.getElementById('ob-city-preset');
+        sel.innerHTML = '';
+        PROVINCE_DB.forEach(p => {
+          p.citiesRaw.forEach(raw => {
+            const opt = document.createElement('option');
+            opt.value = JSON.stringify({ provinceShort: p.short, city: raw[0], lat: raw[1], lng: raw[2] });
+            opt.textContent = `${p.short} ${raw[0]}`;
+            sel.appendChild(opt);
+          });
+        });
+      }
+
+      function generateReportText() {
+        const cfg = DISEASE_CONFIG[state.disease];
+        const p = getActiveProvince();
+        const scopeName = (state.viewLevel === 'PROVINCE' && p) ? `${p.name} (${p.cities.length}개 시·군)` : `전국 9개 도 (${state.allCities.length}개 시·군)`;
+        const items = (state.viewLevel === 'PROVINCE' && p) ? p.cities : state.allCities.slice(0, 10);
+        const obList = (OUTBREAK_RECORDS[state.disease] || []).filter(o => o.count > 0);
+        const totalOb = obList.reduce((s, o) => s + o.count, 0);
+
+        return `[가축위생방역지원본부 주간 방역 리포트]
+- 조회 범위: ${scopeName}
+- 대상 질병: ${cfg.name} (${cfg.short})
+- 발생현황 반영: 총 ${totalOb}건 (${obList.length}개 시·군 · Haversine 거리 기반 전파 위험도 적용)
+- 시뮬레이터 조건: 기온 ${state.temp}°C / 습도 ${state.humidity}% / 철새 지수 ${state.birdIdx} / 북서풍 ${state.windIdx} / 과거 인접 ${state.historyIdx}
+
+1. 향후 예상 질병 발생 지역 ${state.viewLevel === 'NATIONAL' ? 'TOP 10' : '순위'}
+${items.map((x, i) => `  ${i + 1}. ${x.provinceShort} ${x.name} — ${x.total}점 [${x.level.label}] · ${x.reason}`).join('\n')}
+
+2. 권장 방역 조치
+  • 경계(70점+): 거점소독시설 24시간 운영 점검 및 ${cfg.target} 우선 시료채취·일일 전화예찰
+  • 주의(45~69점): 주 2회 이상 현장 예찰 및 철새도래지·진입로 집중 소독`;
+      }
+
+      // 12. 이벤트 바인딩
+      function bindEvents() {
+        document.querySelectorAll('.disease-tab').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.disease = btn.dataset.disease;
+            document.querySelectorAll('.disease-tab').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            updateAll();
+          });
+        });
+
+        document.getElementById('btn-back-national').addEventListener('click', goNational);
+
+        ['temp', 'humidity', 'bird', 'wind', 'history'].forEach(k => {
+          document.getElementById(`sim-${k}`).addEventListener('input', e => {
+            state.manualOverride = true;
+            const val = Number(e.target.value);
+            if (k === 'bird') state.birdIdx = val;
+            else if (k === 'wind') state.windIdx = val;
+            else if (k === 'history') state.historyIdx = val;
+            else state[k] = val;
+
+            document.getElementById(`val-${k}`).textContent =
+              k === 'temp' ? `${val > 0 ? '+' : ''}${val}°C` : (k === 'humidity' ? `${val}%` : `${val}`);
+            updateAll();
+          });
+        });
+
+        document.querySelectorAll('.horizon-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.manualOverride = false;
+            state.horizon = btn.dataset.horizon;
+            document.querySelectorAll('.horizon-btn').forEach(b => b.classList.toggle('active', b.dataset.horizon === state.horizon));
+            const p = getActiveProvince();
+            const sc = getActiveScenarioForScope(p ? p.id : null);
+            applyScenario(sc, p ? `${p.name} (${sc.sourceLabel})` : `전국 평균 (${sc.sourceLabel})`);
+            updateAll();
+          });
+        });
+
+        document.getElementById('btn-reset-sim').addEventListener('click', () => {
+          state.manualOverride = false;
+          const p = getActiveProvince();
+          const sc = getActiveScenarioForScope(p ? p.id : null);
+          applyScenario(sc, p ? `${p.name} (${sc.sourceLabel})` : `전국 평균 (${sc.sourceLabel})`);
+          updateAll();
+        });
+
+        document.getElementById('toggle-outbreak-layer').addEventListener('change', e => {
+          state.showOutbreakPins = e.target.checked;
+          renderOutbreakPins();
+        });
+
+        document.getElementById('search-input').addEventListener('input', e => { state.search = e.target.value; renderTable(); });
+        document.getElementById('sort-select').addEventListener('change', e => { state.sort = e.target.value; renderTable(); });
+        document.querySelectorAll('.filter-btn').forEach(btn => {
+          btn.addEventListener('click', () => {
+            state.filter = btn.dataset.filter;
+            document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+            btn.classList.add('active');
+            renderTable();
+          });
+        });
+
+        // CSV 다운로드 (UTF-8 BOM)
+        document.getElementById('btn-csv').addEventListener('click', () => {
+          const p = getActiveProvince();
+          const rowsData = (state.viewLevel === 'PROVINCE' && p) ? p.cities : state.allCities;
+          const headers = ['순위', '시도', '시군', '위도', '경도', '등급', '총점', 'AI점수', 'ASF점수', 'LSD점수', 'FMD점수', '최단발생거리km', '주요위험요인', '권장방역조치'];
+          const rows = rowsData.map((c, i) => [
+            i + 1, c.provinceName, c.name, c.lat, c.lng, c.level.label, c.total,
+            c.byDisease.HPAI, c.byDisease.ASF, c.byDisease.LSD, c.byDisease.FMD,
+            c.nearestKm ?? '-', `"${c.topFactor}"`, `"${c.action}"`
+          ]);
+          const csv = '\uFEFF' + [headers.join(','), ...rows.map(r => r.join(','))].join('\n');
+          const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `AI_위험도예측_${p ? p.short : '전국전체'}_${state.disease}.csv`;
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          URL.revokeObjectURL(url);
+        });
+
+        // 주간 리포트 모달
+        const reportModal = document.getElementById('report-modal');
+        const closeReport = () => reportModal.classList.remove('open');
+        document.getElementById('btn-report').addEventListener('click', () => {
+          document.getElementById('report-text').textContent = generateReportText();
+          reportModal.classList.add('open');
+        });
+        document.getElementById('btn-close-report').addEventListener('click', closeReport);
+        document.getElementById('btn-close-report-2').addEventListener('click', closeReport);
+        reportModal.addEventListener('click', e => { if (e.target === reportModal) closeReport(); });
+
+        document.getElementById('btn-copy-report').addEventListener('click', () => {
+          const ta = document.createElement('textarea');
+          ta.value = document.getElementById('report-text').textContent;
+          ta.style.position = 'fixed';
+          ta.style.opacity = '0';
+          document.body.appendChild(ta);
+          ta.select();
+          try {
+            document.execCommand('copy');
+            const st = document.getElementById('copy-status');
+            st.style.opacity = '1';
+            setTimeout(() => { st.style.opacity = '0'; }, 2000);
+          } catch (err) {}
+          document.body.removeChild(ta);
+        });
+
+        // CSV/JSON 발생현황 업로드
+        document.getElementById('btn-upload-outbreak').addEventListener('click', () => {
+          document.getElementById('outbreak-file-input').click();
+        });
+        document.getElementById('outbreak-file-input').addEventListener('change', e => {
+          const file = e.target.files[0];
+          if (!file) return;
+          const reader = new FileReader();
+          reader.onload = ev => {
+            try {
+              const text = String(ev.target.result || '').trim();
+              let updated = 0;
+              if (file.name.toLowerCase().endsWith('.json')) {
+                const data = JSON.parse(text);
+                const list = Array.isArray(data) ? data : [data];
+                list.forEach(item => {
+                  const d = (item.disease || state.disease).toUpperCase();
+                  if (!OUTBREAK_RECORDS[d]) OUTBREAK_RECORDS[d] = [];
+                  if (item.provinceShort && item.city && item.lat && item.lng) {
+                    const idx = OUTBREAK_RECORDS[d].findIndex(o => o.provinceShort === item.provinceShort && o.city === item.city);
+                    const rec = {
+                      provinceShort: item.provinceShort,
+                      city: item.city,
+                      lat: Number(item.lat),
+                      lng: Number(item.lng),
+                      count: Number(item.count || 1),
+                      lastDate: item.lastDate || '2026-12-17',
+                      type: item.type || 'JSON 업로드'
+                    };
+                    if (idx >= 0) OUTBREAK_RECORDS[d][idx] = rec;
+                    else OUTBREAK_RECORDS[d].push(rec);
+                    updated++;
+                  }
+                });
+              } else {
+                const lines = text.split(/\r?\n/).filter(Boolean);
+                lines.slice(1).forEach(line => {
+                  const cols = line.split(',').map(s => s.replace(/^"|"$/g, '').trim());
+                  if (cols.length >= 6) {
+                    const d = cols[0].toUpperCase();
+                    if (!OUTBREAK_RECORDS[d]) OUTBREAK_RECORDS[d] = [];
+                    const rec = {
+                      provinceShort: cols[1],
+                      city: cols[2],
+                      lat: Number(cols[3]),
+                      lng: Number(cols[4]),
+                      count: Number(cols[5]) || 1,
+                      lastDate: cols[6] || '2026-12-17',
+                      type: cols[7] || 'CSV 업로드'
+                    };
+                    const idx = OUTBREAK_RECORDS[d].findIndex(o => o.provinceShort === rec.provinceShort && o.city === rec.city);
+                    if (idx >= 0) OUTBREAK_RECORDS[d][idx] = rec;
+                    else OUTBREAK_RECORDS[d].push(rec);
+                    updated++;
+                  }
+                });
+              }
+              updateAll();
+              document.getElementById('outbreak-summary-pill').textContent = `업로드 반영 완료 (+${updated}건)`;
+            } catch (err) {
+              document.getElementById('outbreak-summary-pill').textContent = '파일 형식 오류(CSV/JSON 확인)';
+            }
+            e.target.value = '';
+          };
+          reader.readAsText(file, 'utf-8');
+        });
+
+        // 발생 건수 수동 등록 모달
+        const obModal = document.getElementById('outbreak-modal');
+        const closeOb = () => obModal.classList.remove('open');
+        document.getElementById('btn-open-outbreak-modal').addEventListener('click', () => {
+          populateCityPresetSelect();
+          document.getElementById('ob-disease').value = state.disease;
+          document.getElementById('ob-status').textContent = '';
+          obModal.classList.add('open');
+        });
+        document.getElementById('ob-city-preset').addEventListener('change', e => {
+          try {
+            const info = JSON.parse(e.target.value);
+            document.getElementById('ob-province').value = info.provinceShort;
+            document.getElementById('ob-city').value = info.city;
+            document.getElementById('ob-lat').value = info.lat;
+            document.getElementById('ob-lng').value = info.lng;
+          } catch (err) {}
+        });
+        document.getElementById('btn-close-outbreak').addEventListener('click', closeOb);
+        document.getElementById('btn-close-outbreak-2').addEventListener('click', closeOb);
+        obModal.addEventListener('click', e => { if (e.target === obModal) closeOb(); });
+
+        document.getElementById('btn-save-outbreak').addEventListener('click', () => {
+          const d = document.getElementById('ob-disease').value;
+          const provinceShort = document.getElementById('ob-province').value.trim();
+          const city = document.getElementById('ob-city').value.trim();
+          const lat = Number(document.getElementById('ob-lat').value);
+          const lng = Number(document.getElementById('ob-lng').value);
+          const count = Math.max(0, Number(document.getElementById('ob-count').value) || 0);
+          const lastDate = document.getElementById('ob-date').value || '2026-12-17';
+          const type = document.getElementById('ob-type').value.trim() || '현장 발생 등록';
+
+          if (!provinceShort || !city || Number.isNaN(lat) || Number.isNaN(lng)) {
+            document.getElementById('ob-status').textContent = '시도·시군·위경도를 확인하세요.';
+            return;
+          }
+          if (!OUTBREAK_RECORDS[d]) OUTBREAK_RECORDS[d] = [];
+          const idx = OUTBREAK_RECORDS[d].findIndex(o => o.provinceShort === provinceShort && o.city === city);
+          if (count === 0) {
+            if (idx >= 0) OUTBREAK_RECORDS[d].splice(idx, 1);
+          } else {
+            const rec = { provinceShort, city, lat, lng, count, lastDate, type };
+            if (idx >= 0) OUTBREAK_RECORDS[d][idx] = rec;
+            else OUTBREAK_RECORDS[d].push(rec);
+          }
+
+          state.disease = d;
+          document.querySelectorAll('.disease-tab').forEach(b => b.classList.toggle('active', b.dataset.disease === d));
+          updateAll();
+          document.getElementById('ob-status').textContent = `${provinceShort} ${city} 반영 완료`;
+          setTimeout(closeOb, 500);
+        });
+      }
+
+      // Initialize App
+      initLeafletMap();
+      bindEvents();
+      updateAll();
+      loadSeasonalWeather();
+    });
+  </script>
+</body>
+</html>
